@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="AI Saudi">
+  <rect width="64" height="64" rx="15" fill="#0C6B4F"/>
+  <path d="M20 44 L28.5 20 L36.5 20 L45 44 L38.6 44 L37 38.4 L27.9 38.4 L26.4 44 Z M30 32.6 L34.9 32.6 L32.5 24.4 Z" fill="#FFFFFF"/>
+  <circle cx="46" cy="18" r="5.5" fill="#B98A2E"/>
+  <path d="M15 50.5 H49" stroke="#B98A2E" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>
+</svg>
