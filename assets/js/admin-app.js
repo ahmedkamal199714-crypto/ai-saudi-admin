@@ -7,10 +7,18 @@
   let cache = { projects: [], users: [], settings: {} };
 
   const el = (id) => document.getElementById(id);
-  const show = (id) => { ["login-view", "denied-view", "shell"].forEach((x) => el(x).classList.toggle("hidden", x !== id)); };
+  const VIEWS = ["login-view", "denied-view", "error-view", "shell"];
+  const show = (id) => { VIEWS.forEach((x) => el(x).classList.toggle("hidden", x !== id)); };
 
   async function boot() {
-    await window.Store.init();
+    el("error-retry").onclick = () => location.reload();
+    try {
+      await window.Store.init();
+    } catch (e) {
+      show("error-view");
+      el("error-text").textContent = "تعذّر الاتصال بقاعدة البيانات. تحقق من الشبكة ثم أعد المحاولة.";
+      return;
+    }
     UI.applyLang();
     const site = el("view-site"); if (SITE) { site.href = SITE; site.classList.remove("hidden"); }
     el("logout").onclick = async () => { await window.Store.signOut(); location.reload(); };
@@ -36,22 +44,35 @@
   async function route() {
     const u = window.Store.user();
     el("logout").classList.toggle("hidden", !u);
+    const who = el("who");
+    if (u) { who.style.display = ""; who.textContent = u.email || ""; } else { who.style.display = "none"; }
     if (!u) { show("login-view"); return; }
-    if (!window.Store.isAdmin()) { show("denied-view"); return; }
+    if (!window.Store.isAdmin()) {
+      el("denied-email").textContent = "أنت داخل بحساب: " + (u.email || "");
+      show("denied-view"); return;
+    }
     show("shell");
     await load();
   }
 
   async function load() {
-    const [projects, users, tx, settings] = await Promise.all([
-      window.Store.listProjects({ status: "all", sort: "newest" }),
-      window.Store.listUsers().catch(() => []),
-      window.Store.getTaxonomy(),
-      window.Store.getSettings()
-    ]);
-    cache = { projects: projects.rows, users, settings };
-    taxonomy = tx;
-    renderNav(); renderPanel();
+    try {
+      const [projects, users, tx, settings] = await Promise.all([
+        window.Store.listProjects({ status: "all", sort: "newest" }),
+        window.Store.listUsers().catch(() => []),
+        window.Store.getTaxonomy(),
+        window.Store.getSettings()
+      ]);
+      cache = { projects: projects.rows, users, settings };
+      taxonomy = tx;
+      renderNav(); renderPanel();
+    } catch (e) {
+      // Never leave an empty panel: say what failed and offer a retry.
+      el("panel").innerHTML = `<div class="empty"><b>تعذّر تحميل بيانات اللوحة</b>
+        <p style="margin:8px 0 16px">${esc(String(e && e.message || e))}</p>
+        <button class="btn" onclick="location.reload()">إعادة المحاولة</button></div>`;
+      el("admin-nav").innerHTML = "";
+    }
   }
 
   const pendingCount = () => cache.projects.filter((x) => x.status === "pending").length;

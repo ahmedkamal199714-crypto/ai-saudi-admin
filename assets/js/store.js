@@ -113,6 +113,11 @@
         return { demo: true };
       }
       await initFirebase();
+      // Admin site: never adopt the public site's saved session; require a fresh
+      // sign-in in this tab so the panel is never opened "without anything".
+      if (CFG.adminNoPersist) {
+        try { await fb.A.setPersistence(fb.auth, fb.A.inMemoryPersistence); } catch (e) {}
+      }
       authReady = new Promise((resolve) => {
         let first = true;
         fb.A.onAuthStateChanged(fb.auth, async (u) => {

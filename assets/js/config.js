@@ -12,5 +12,6 @@ window.AI_SAUDI_CONFIG = {
   },
   siteUrl: "https://ahmedkamal199714-crypto.github.io/ai-saudi/",
   defaultLang: "ar",
-  adminBootstrapEmail: "ahmedkamal199714@gmail.com"
+  adminBootstrapEmail: "ahmedkamal199714@gmail.com",
+  adminNoPersist: true
 };
