@@ -67,13 +67,16 @@
 
   async function load() {
     try {
-      const [projects, users, tx, settings] = await Promise.all([
+      const [projects, users, tx, settings, ads, requests, log] = await Promise.all([
         window.Store.listProjects({ status: "all", sort: "newest" }),
         window.Store.listUsers().catch(() => []),
         window.Store.getTaxonomy(),
-        window.Store.getSettings()
+        window.Store.getSettings(),
+        window.Store.listAds(true).catch(() => []),
+        window.Store.listFeaturedRequests(false).catch(() => []),
+        window.Store.listLog().catch(() => [])
       ]);
-      cache = { projects: projects.rows, users, settings };
+      cache = { projects: projects.rows, users, settings, ads, requests, log };
       taxonomy = tx;
       renderNav(); renderPanel();
     } catch (e) {
@@ -93,6 +96,9 @@
       ["review", t("a_review"), pendingCount() ? `<span class="count">${pendingCount()}</span>` : ""],
       ["projects", t("a_projects"), `<span class="count">${cache.projects.length}</span>`],
       ["users", t("a_users"), `<span class="count">${cache.users.length}</span>`],
+      ["requests", "طلبات التمييز", ""],
+      ["ads", "الإعلانات", ""],
+      ["log", "سجل الإدارة", ""],
       ["taxonomy", t("a_taxonomy"), ""],
       ["settings", t("a_settings"), ""]
     ];
@@ -109,6 +115,9 @@
     if (tab === "review") host.innerHTML = reviewHtml();
     if (tab === "projects") host.innerHTML = projectsHtml();
     if (tab === "users") host.innerHTML = usersHtml();
+    if (tab === "requests") host.innerHTML = requestsHtml();
+    if (tab === "ads") host.innerHTML = adsHtml();
+    if (tab === "log") host.innerHTML = logHtml();
     if (tab === "taxonomy") host.innerHTML = taxonomyHtml();
     if (tab === "settings") host.innerHTML = settingsHtml();
     wire();
@@ -260,6 +269,62 @@
       </div>`;
   }
 
+
+  function requestsHtml() {
+    const rows = (cache.requests || []).filter((r) => r.status === "pending");
+    if (!rows.length) return `<h2 style="margin-bottom:16px">طلبات التمييز</h2><div class="empty"><b>لا توجد طلبات تمييز بانتظار المراجعة</b></div>`;
+    return `<h2 style="margin-bottom:16px">طلبات التمييز <span class="chip">${rows.length}</span></h2>
+      <div class="stack">${rows.map((r) => `
+        <div class="review-item">
+          <div class="head">
+            <div>
+              <b style="font-size:16px">${esc(r.projectName || r.projectId)}</b>
+              <div class="small muted" style="margin-top:4px">${esc(r.userEmail || "")}</div>
+            </div>
+            <span class="chip">${fmtDate(r.createdAt)}</span>
+          </div>
+          ${r.note ? `<div class="small" style="color:var(--ink-2);white-space:pre-wrap">${esc(r.note)}</div>` : ""}
+          <div class="actions">
+            <button class="btn sm reqok" data-id="${esc(r.id)}" data-pid="${esc(r.projectId)}">تمييز المشروع</button>
+            <button class="btn ghost sm reqno" data-id="${esc(r.id)}">رفض الطلب</button>
+          </div>
+        </div>`).join("")}</div>`;
+  }
+
+  function adsHtml() {
+    return `<h2 style="margin-bottom:16px">الإعلانات</h2>
+      <div class="card-panel" style="margin-bottom:18px">
+        <div class="field"><label>عنوان الإعلان</label><input id="ad-title" maxlength="90"></div>
+        <div class="field"><label>نص الإعلان</label><textarea id="ad-body" style="min-height:80px" maxlength="400"></textarea></div>
+        <div class="field"><label>الرابط (اختياري)</label><input id="ad-url" placeholder="https://"></div>
+        <button class="btn" id="ad-save">إضافة الإعلان</button>
+        <p class="hint" style="margin-top:8px">الإعلانات تظهر أعلى الصفحة الرئيسية بعلامة «إعلان»، بلا أسعار ولا دفع.</p>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>الإعلان</th><th>الحالة</th><th>التاريخ</th><th>إجراءات</th></tr></thead>
+        <tbody>${(cache.ads || []).map((a) => `<tr>
+          <td><b>${esc(a.title)}</b><div class="tiny muted">${esc(a.body || "")}</div>${a.url ? `<div class="tiny"><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.url)}</a></div>` : ""}</td>
+          <td>${a.active ? `<span class="chip green">ظاهر</span>` : `<span class="chip">موقوف</span>`}</td>
+          <td class="tiny muted">${fmtDate(a.createdAt)}</td>
+          <td><div class="actions">
+            <button class="btn ghost sm adtoggle" data-id="${esc(a.id)}" data-on="${a.active ? 1 : 0}">${a.active ? "إيقاف" : "تشغيل"}</button>
+            <button class="btn ghost sm addel" data-id="${esc(a.id)}">حذف</button>
+          </div></td></tr>`).join("") || `<tr><td colspan="4" class="muted">لا توجد إعلانات</td></tr>`}</tbody>
+      </table></div>`;
+  }
+
+  function logHtml() {
+    const rows = cache.log || [];
+    return `<h2 style="margin-bottom:16px">سجل الإدارة</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>الإجراء</th><th>التفاصيل</th><th>المشرف</th><th>الوقت</th></tr></thead>
+        <tbody>${rows.map((l) => `<tr>
+          <td>${esc(l.action)}</td><td class="tiny">${esc(l.details || "")}</td>
+          <td class="tiny muted">${esc(l.adminEmail || l.adminName || "")}</td>
+          <td class="tiny muted">${fmtDate(l.createdAt)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">لا توجد عمليات مسجلة</td></tr>`}</tbody>
+      </table></div>`;
+  }
+
   function settingsHtml() {
     const s = cache.settings || {};
     return `<h2 style="margin-bottom:16px">${t("a_settings")}</h2>
@@ -284,6 +349,43 @@
     });
     document.querySelectorAll(".rmtool").forEach((b) => {
       b.onclick = async () => { taxonomy.tools.splice(+b.dataset.i, 1); await window.Store.saveTaxonomy(taxonomy); UI.toast(t("save"), "ok"); load(); };
+    });
+    document.querySelectorAll(".reqok").forEach((b) => {
+      b.onclick = async () => {
+        await window.Store.adminUpdateProject(b.dataset.pid, { featured: true });
+        await window.Store.decideFeaturedRequest(b.dataset.id, "approved");
+        await window.Store.addLog("featured-request-approved", b.dataset.pid);
+        UI.toast(t("save"), "ok"); load();
+      };
+    });
+    document.querySelectorAll(".reqno").forEach((b) => {
+      b.onclick = async () => {
+        await window.Store.decideFeaturedRequest(b.dataset.id, "rejected");
+        await window.Store.addLog("featured-request-rejected", b.dataset.id);
+        UI.toast(t("save"), "ok"); load();
+      };
+    });
+    const adSave = el("ad-save");
+    if (adSave) adSave.onclick = async () => {
+      const title = el("ad-title").value.trim(); if (!title) return;
+      await window.Store.saveAd({ title, body: el("ad-body").value.trim(), url: el("ad-url").value.trim(), active: true });
+      await window.Store.addLog("ad-created", title);
+      UI.toast(t("save"), "ok"); load();
+    };
+    document.querySelectorAll(".adtoggle").forEach((b) => {
+      b.onclick = async () => {
+        const ad = (cache.ads || []).find((x) => x.id === b.dataset.id);
+        await window.Store.saveAd({ active: b.dataset.on !== "1" }, b.dataset.id);
+        await window.Store.addLog("ad-toggled", (ad ? ad.title : b.dataset.id));
+        load();
+      };
+    });
+    document.querySelectorAll(".addel").forEach((b) => {
+      b.onclick = async () => {
+        await window.Store.deleteAd(b.dataset.id);
+        await window.Store.addLog("ad-deleted", b.dataset.id);
+        UI.toast(t("save"), "ok"); load();
+      };
     });
     const addCat = el("add-cat");
     if (addCat) addCat.onclick = async () => {
@@ -310,6 +412,7 @@
     document.querySelectorAll(".approve").forEach((b) => {
       b.onclick = async () => {
         await window.Store.adminUpdateProject(b.dataset.id, { status: "approved", rejectionReason: "", reviewedBy: window.Store.user().email, reviewedAt: Date.now(), approvedAt: Date.now() });
+        await window.Store.addLog("project-approved", b.dataset.id);
         UI.toast(t("st_approved"), "ok"); load();
       };
     });
@@ -319,20 +422,21 @@
         if (reason === null) return;
         if (!reason.trim()) { UI.toast(t("rejection_reason"), "err"); return; }
         window.Store.adminUpdateProject(b.dataset.id, { status: "rejected", rejectionReason: reason.trim(), reviewedBy: window.Store.user().email, reviewedAt: Date.now() })
+          .then(() => window.Store.addLog("project-rejected", b.dataset.id + " — " + reason.trim()))
           .then(() => { UI.toast(t("st_rejected"), "ok"); load(); });
       };
     });
     document.querySelectorAll(".suspend").forEach((b) => {
-      b.onclick = async () => { await window.Store.adminUpdateProject(b.dataset.id, { status: "suspended" }); UI.toast(t("st_suspended"), "ok"); load(); };
+      b.onclick = async () => { await window.Store.adminUpdateProject(b.dataset.id, { status: "suspended" }); await window.Store.addLog("project-suspended", b.dataset.id); UI.toast(t("st_suspended"), "ok"); load(); };
     });
     document.querySelectorAll(".feat").forEach((b) => {
-      b.onclick = async () => { await window.Store.adminUpdateProject(b.dataset.id, { featured: b.dataset.on !== "1" }); UI.toast(t("save"), "ok"); load(); };
+      b.onclick = async () => { await window.Store.adminUpdateProject(b.dataset.id, { featured: b.dataset.on !== "1" }); await window.Store.addLog(b.dataset.on === "1" ? "project-unfeatured" : "project-featured", b.dataset.id); UI.toast(t("save"), "ok"); load(); };
     });
     document.querySelectorAll(".delp").forEach((b) => {
-      b.onclick = async () => { if (!confirm(t("delete_project_confirm"))) return; await window.Store.deleteProject(b.dataset.id); UI.toast(t("save"), "ok"); load(); };
+      b.onclick = async () => { if (!confirm(t("delete_project_confirm"))) return; await window.Store.deleteProject(b.dataset.id); await window.Store.addLog("project-deleted", b.dataset.id); UI.toast(t("save"), "ok"); load(); };
     });
     document.querySelectorAll(".usr").forEach((b) => {
-      b.onclick = async () => { await window.Store.setUser(b.dataset.uid, { status: b.dataset.status }); UI.toast(t("save"), "ok"); load(); };
+      b.onclick = async () => { await window.Store.setUser(b.dataset.uid, { status: b.dataset.status }); await window.Store.addLog("user-" + b.dataset.status, b.dataset.uid); UI.toast(t("save"), "ok"); load(); };
     });
     document.querySelectorAll(".role").forEach((b) => {
       b.onclick = async () => { await window.Store.setUser(b.dataset.uid, { role: b.dataset.role }); UI.toast(t("save"), "ok"); load(); };

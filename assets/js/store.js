@@ -367,6 +367,66 @@
       };
     },
 
+
+    /* ------------------------------------------------- ads (no prices) */
+    async listAds(all) {
+      if (DEMO) return (LS.get("ads", []) || []).filter((a) => all || a.active);
+      await initFirebase();
+      const snap = await fb.F.getDocs(fb.F.query(fb.F.collection(fb.db, "ads"), fb.F.limit(50)));
+      const rows = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+      return rows.filter((a) => all || a.active).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    },
+    async saveAd(data, id) {
+      if (DEMO) { const rows = LS.get("ads", []); if (id) { const i = rows.findIndex((a) => a.id === id); rows[i] = Object.assign(rows[i], data); } else rows.push(Object.assign({ id: uid("ad"), createdAt: now() }, data)); LS.set("ads", rows); return; }
+      await initFirebase();
+      if (id) await fb.F.updateDoc(fb.F.doc(fb.db, "ads", id), data);
+      else await fb.F.setDoc(fb.F.doc(fb.F.collection(fb.db, "ads")), Object.assign({ createdAt: now() }, data));
+    },
+    async deleteAd(id) {
+      if (DEMO) { LS.set("ads", LS.get("ads", []).filter((a) => a.id !== id)); return; }
+      await initFirebase();
+      await fb.F.deleteDoc(fb.F.doc(fb.db, "ads", id));
+    },
+
+    /* ------------------------------------- featured requests (no payment) */
+    async createFeaturedRequest(data) {
+      if (!currentUser) throw new Error("auth/required");
+      const row = Object.assign({ status: "pending", userId: currentUser.uid, userEmail: currentUser.email, createdAt: now() }, data);
+      if (DEMO) { const rows = LS.get("featuredRequests", []); rows.unshift(Object.assign({ id: uid("fr") }, row)); LS.set("featuredRequests", rows); return row; }
+      await initFirebase();
+      await fb.F.setDoc(fb.F.doc(fb.F.collection(fb.db, "featuredRequests")), row);
+      return row;
+    },
+    async listFeaturedRequests(mine) {
+      if (DEMO) { const rows = LS.get("featuredRequests", []); return mine ? rows.filter((r) => r.userId === currentUser.uid) : rows; }
+      await initFirebase();
+      const col = fb.F.collection(fb.db, "featuredRequests");
+      const q = mine && currentUser ? fb.F.query(col, fb.F.where("userId", "==", currentUser.uid), fb.F.limit(100)) : fb.F.query(col, fb.F.limit(200));
+      const snap = await fb.F.getDocs(q);
+      return snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+    },
+    async decideFeaturedRequest(id, status) {
+      if (DEMO) { const rows = LS.get("featuredRequests", []); const r = rows.find((x) => x.id === id); if (r) { r.status = status; r.decidedAt = now(); } LS.set("featuredRequests", rows); return; }
+      await initFirebase();
+      await fb.F.updateDoc(fb.F.doc(fb.db, "featuredRequests", id), { status, decidedBy: currentUser ? currentUser.email : "", decidedAt: now() });
+    },
+
+    /* ------------------------------------------------- admin action log */
+    async addLog(action, details) {
+      const row = { action, details: details || "", adminEmail: currentUser ? currentUser.email : "", adminName: currentUser ? (currentUser.displayName || currentUser.email) : "", createdAt: now() };
+      if (DEMO) { const rows = LS.get("adminLog", []); rows.unshift(Object.assign({ id: uid("log") }, row)); LS.set("adminLog", rows.slice(0, 300)); return; }
+      try {
+        await initFirebase();
+        await fb.F.setDoc(fb.F.doc(fb.F.collection(fb.db, "adminLog")), row);
+      } catch (e) { /* logging must never block the action */ }
+    },
+    async listLog() {
+      if (DEMO) return LS.get("adminLog", []);
+      await initFirebase();
+      const snap = await fb.F.getDocs(fb.F.query(fb.F.collection(fb.db, "adminLog"), fb.F.limit(100)));
+      return snap.docs.map((d) => Object.assign({ id: d.id }, d.data())).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    },
+
     /* image helper: compress a File to a data URL */
     compressImage(file, maxDim, quality) {
       return new Promise((resolve, reject) => {
