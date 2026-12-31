@@ -45,7 +45,7 @@
     const u = window.Store.user();
     el("logout").classList.toggle("hidden", !u);
     const who = el("who");
-    if (u) { who.style.display = ""; who.textContent = u.email || ""; } else { who.style.display = "none"; }
+    if (who) { if (u) { who.style.display = ""; who.textContent = u.email || ""; } else { who.style.display = "none"; } }
     if (!u) { show("login-view"); return; }
     if (!window.Store.isAdmin()) {
       el("denied-email").textContent = "أنت داخل بحساب: " + (u.email || "");
