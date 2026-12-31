@@ -70,7 +70,10 @@
       import(`https://www.gstatic.com/firebasejs/${v}/firebase-firestore.js`)
     ]);
     const app = appMod.initializeApp(FB);
-    fb = { app, auth: authMod.getAuth(app), db: fsMod.getFirestore(app), A: authMod, F: fsMod };
+    // The admin site uses its own named auth instance, so it never inherits the
+    // public site's saved session; an admin must sign in here explicitly.
+    const auth = CFG.adminNoPersist ? authMod.getAuth(app, "ai-saudi-admin") : authMod.getAuth(app);
+    fb = { app, auth, db: fsMod.getFirestore(app), A: authMod, F: fsMod };
     return fb;
   }
 
@@ -113,11 +116,6 @@
         return { demo: true };
       }
       await initFirebase();
-      // Admin site: never adopt the public site's saved session; require a fresh
-      // sign-in in this tab so the panel is never opened "without anything".
-      if (CFG.adminNoPersist) {
-        try { await fb.A.setPersistence(fb.auth, fb.A.inMemoryPersistence); } catch (e) {}
-      }
       authReady = new Promise((resolve) => {
         let first = true;
         fb.A.onAuthStateChanged(fb.auth, async (u) => {
