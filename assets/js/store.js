@@ -70,10 +70,7 @@
       import(`https://www.gstatic.com/firebasejs/${v}/firebase-firestore.js`)
     ]);
     const app = appMod.initializeApp(FB);
-    // The admin site uses its own named auth instance, so it never inherits the
-    // public site's saved session; an admin must sign in here explicitly.
-    const auth = CFG.adminNoPersist ? authMod.getAuth(app, "ai-saudi-admin") : authMod.getAuth(app);
-    fb = { app, auth, db: fsMod.getFirestore(app), A: authMod, F: fsMod };
+    fb = { app, auth: authMod.getAuth(app), db: fsMod.getFirestore(app), A: authMod, F: fsMod };
     return fb;
   }
 

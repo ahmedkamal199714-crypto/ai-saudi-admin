@@ -7,6 +7,10 @@
   let cache = { projects: [], users: [], settings: {} };
 
   const el = (id) => document.getElementById(id);
+  // The admin site shares an origin (and therefore a sign-in session) with the
+  // public directory. Opening this link must never reuse that session: the
+  // panel opens only after an explicit sign-in in this tab.
+  const GATE_KEY = "ais-admin-signed";
   const VIEWS = ["login-view", "denied-view", "error-view", "shell"];
   const show = (id) => { VIEWS.forEach((x) => el(x).classList.toggle("hidden", x !== id)); };
 
@@ -21,11 +25,15 @@
     }
     UI.applyLang();
     const site = el("view-site"); if (SITE) { site.href = SITE; site.classList.remove("hidden"); }
-    el("logout").onclick = async () => { await window.Store.signOut(); location.reload(); };
-    el("denied-logout").onclick = async () => { await window.Store.signOut(); location.reload(); };
+    el("logout").onclick = async () => { sessionStorage.removeItem(GATE_KEY); await window.Store.signOut(); location.reload(); };
+    el("denied-logout").onclick = async () => { sessionStorage.removeItem(GATE_KEY); await window.Store.signOut(); location.reload(); };
     el("login-form").onsubmit = onLogin;
     el("l-google").onclick = async () => {
-      try { await window.Store.signInGoogle(); route(); } catch (e) { UI.toast("تعذّر الدخول بجوجل", "err"); }
+      try {
+        await window.Store.signInGoogle();
+        sessionStorage.setItem(GATE_KEY, "1");
+        route();
+      } catch (e) { UI.toast("تعذّر الدخول بجوجل", "err"); }
     };
     route();
     document.addEventListener("ais:lang", () => { renderNav(); renderPanel(); });
@@ -36,6 +44,7 @@
     const btn = el("l-submit"); btn.disabled = true;
     try {
       await window.Store.signInEmail(el("l-email").value.trim(), el("l-pass").value);
+      sessionStorage.setItem(GATE_KEY, "1");
       route();
     } catch (err) { UI.toast("البريد أو كلمة المرور غير صحيحة", "err"); }
     finally { btn.disabled = false; }
@@ -43,10 +52,11 @@
 
   async function route() {
     const u = window.Store.user();
-    el("logout").classList.toggle("hidden", !u);
+    const gatePassed = sessionStorage.getItem(GATE_KEY) === "1";
+    el("logout").classList.toggle("hidden", !u || !gatePassed);
     const who = el("who");
     if (who) { if (u) { who.style.display = ""; who.textContent = u.email || ""; } else { who.style.display = "none"; } }
-    if (!u) { show("login-view"); return; }
+    if (!u || !gatePassed) { show("login-view"); return; }
     if (!window.Store.isAdmin()) {
       el("denied-email").textContent = "أنت داخل بحساب: " + (u.email || "");
       show("denied-view"); return;
