@@ -274,6 +274,27 @@
       return Object.assign({ id: ref.id }, row);
     },
 
+    /* owner emails live in projectContacts, never in the public project document */
+    async listContacts() {
+      if (DEMO) return {};
+      await initFirebase();
+      const snap = await fb.F.getDocs(fb.F.query(fb.F.collection(fb.db, "projectContacts"), fb.F.limit(600)));
+      const out = {};
+      snap.docs.forEach((d) => { out[d.id] = d.data().email || ""; });
+      return out;
+    },
+    hasPublicEmail(p) { return p.ownerEmail !== undefined || String(p.reviewedBy || "").includes("@"); },
+    async moveEmail(p, savedEmail) {
+      await initFirebase();
+      const { F, db } = fb;
+      const batch = F.writeBatch(db);
+      if (p.ownerEmail && !savedEmail) batch.set(F.doc(db, "projectContacts", p.id), { ownerId: p.ownerId, email: p.ownerEmail });
+      const patch = { ownerEmail: F.deleteField() };
+      if (String(p.reviewedBy || "").includes("@")) patch.reviewedBy = F.deleteField();
+      batch.update(F.doc(db, "projects", p.id), patch);
+      await batch.commit();
+    },
+
     async adminUpdateProject(id, patch) {
       if (!this.isAdmin()) throw new Error("permission-denied");
       if (DEMO) {
@@ -290,7 +311,10 @@
     async deleteProject(id) {
       if (DEMO) { const db = demoDb(); db.projects = db.projects.filter((p) => p.id !== id); demoSave(db); return; }
       await initFirebase();
-      await fb.F.deleteDoc(fb.F.doc(fb.db, "projects", id));
+      const batch = fb.F.writeBatch(fb.db);
+      batch.delete(fb.F.doc(fb.db, "projects", id));
+      batch.delete(fb.F.doc(fb.db, "projectContacts", id));
+      await batch.commit();
     },
 
     async incView(id) {

@@ -4,7 +4,7 @@
   const SITE = (window.AI_SAUDI_CONFIG.siteUrl || "").replace(/\/$/, "");
   let tab = "stats";
   let taxonomy = { categories: [], tools: [] };
-  let cache = { projects: [], users: [], settings: {} };
+  let cache = { projects: [], users: [], settings: {}, contacts: {} };
 
   const el = (id) => document.getElementById(id);
   // The admin site shares an origin (and therefore a sign-in session) with the
@@ -67,16 +67,17 @@
 
   async function load() {
     try {
-      const [projects, users, tx, settings, ads, requests, log] = await Promise.all([
+      const [projects, users, tx, settings, ads, requests, log, contacts] = await Promise.all([
         window.Store.listProjects({ status: "all", sort: "newest" }),
         window.Store.listUsers().catch(() => []),
         window.Store.getTaxonomy(),
         window.Store.getSettings(),
         window.Store.listAds(true).catch(() => []),
         window.Store.listFeaturedRequests(false).catch(() => []),
-        window.Store.listLog().catch(() => [])
+        window.Store.listLog().catch(() => []),
+        window.Store.listContacts().catch(() => ({}))
       ]);
-      cache = { projects: projects.rows, users, settings, ads, requests, log };
+      cache = { projects: projects.rows, users, settings, ads, requests, log, contacts };
       taxonomy = tx;
       renderNav(); renderPanel();
     } catch (e) {
@@ -86,6 +87,27 @@
         <button class="btn" onclick="location.reload()">إعادة المحاولة</button></div>`;
       el("admin-nav").innerHTML = "";
     }
+  }
+
+  const ownerEmail = (p) => cache.contacts[p.id] || p.ownerEmail || "";
+
+  // Projects saved before emails were separated still carry them publicly.
+  const exposed = () => cache.projects.filter((p) => window.Store.hasPublicEmail(p));
+  function exposedHtml() {
+    const n = exposed().length;
+    return n ? `<div class="empty" style="margin-bottom:18px"><b>إيميلات مكشوفة في ${n} من المشاريع</b>
+      <p style="margin:8px 0 16px">انقلها إلى سجل خاص لا تقرؤه إلا الإدارة وصاحب المشروع. لا يتغير أي شيء آخر في المشاريع.</p>
+      <button class="btn" id="move-emails">نقل الإيميلات</button></div>` : "";
+  }
+  async function moveEmails() {
+    const b = el("move-emails"); b.disabled = true;
+    const rows = exposed();
+    try {
+      for (const p of rows) await window.Store.moveEmail(p, cache.contacts[p.id]);
+      await window.Store.addLog("emails-made-private", String(rows.length));
+      UI.toast("تم نقل الإيميلات", "ok");
+    } catch (e) { UI.toast("تعذّر النقل: " + (e && e.code || ""), "err"); }
+    load();
   }
 
   const pendingCount = () => cache.projects.filter((x) => x.status === "pending").length;
@@ -120,6 +142,8 @@
     if (tab === "log") host.innerHTML = logHtml();
     if (tab === "taxonomy") host.innerHTML = taxonomyHtml();
     if (tab === "settings") host.innerHTML = settingsHtml();
+    host.insertAdjacentHTML("afterbegin", exposedHtml());
+    const mv = el("move-emails"); if (mv) mv.onclick = moveEmails;
     wire();
   }
 
@@ -168,7 +192,7 @@
           <div class="row wrap" style="gap:6px">
             ${(p.tools || []).map((x) => `<span class="chip">${esc(x)}</span>`).join("")}
             <span class="chip">${esc(p.ownerName || "")}</span>
-            <span class="chip">${esc(p.ownerEmail || "")}</span>
+            <span class="chip">${esc(ownerEmail(p))}</span>
           </div>
           <div class="actions">
             <button class="btn sm approve" data-id="${esc(p.id)}">${t("approve")}</button>
@@ -201,7 +225,7 @@
     const st = el("ap-status").value;
     const rows = cache.projects.filter((p) =>
       (st === "all" || p.status === st) &&
-      (!q || (p.name + " " + (p.ownerName || "") + " " + (p.ownerEmail || "")).toLowerCase().includes(q)));
+      (!q || (p.name + " " + (p.ownerName || "") + " " + ownerEmail(p)).toLowerCase().includes(q)));
     el("ap-body").innerHTML = rows.map((p) => `
       <tr>
         <td><a href="${viewLink(p.id)}" target="_blank" rel="noopener">${esc(p.name)}</a>
@@ -411,7 +435,7 @@
   function wireActions() {
     document.querySelectorAll(".approve").forEach((b) => {
       b.onclick = async () => {
-        await window.Store.adminUpdateProject(b.dataset.id, { status: "approved", rejectionReason: "", reviewedBy: window.Store.user().email, reviewedAt: Date.now(), approvedAt: Date.now() });
+        await window.Store.adminUpdateProject(b.dataset.id, { status: "approved", rejectionReason: "", reviewedBy: window.Store.user().uid, reviewedAt: Date.now(), approvedAt: Date.now() });
         await window.Store.addLog("project-approved", b.dataset.id);
         UI.toast(t("st_approved"), "ok"); load();
       };
@@ -421,7 +445,7 @@
         const reason = prompt(t("rejection_ph"));
         if (reason === null) return;
         if (!reason.trim()) { UI.toast(t("rejection_reason"), "err"); return; }
-        window.Store.adminUpdateProject(b.dataset.id, { status: "rejected", rejectionReason: reason.trim(), reviewedBy: window.Store.user().email, reviewedAt: Date.now() })
+        window.Store.adminUpdateProject(b.dataset.id, { status: "rejected", rejectionReason: reason.trim(), reviewedBy: window.Store.user().uid, reviewedAt: Date.now() })
           .then(() => window.Store.addLog("project-rejected", b.dataset.id + " — " + reason.trim()))
           .then(() => { UI.toast(t("st_rejected"), "ok"); load(); });
       };
